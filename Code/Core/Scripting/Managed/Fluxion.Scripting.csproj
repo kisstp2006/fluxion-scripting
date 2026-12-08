@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PackageId>Fluxion.Scripting</PackageId>
+    <Version>0.1.0</Version>
+    <Description>C# API for the Fluxion Scripting C core: what an engine gives its scripts, handles to engine objects, events, and a host running every language's modules with hot reload and diagnostics.</Description>
+    <!-- Where the shared libraries are: `zig build native` puts them in zig-out/bin (Windows) or zig-out/lib. -->
+    <FluxionScriptingNativeDir Condition="'$(FluxionScriptingNativeDir)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)../../../../zig-out/bin</FluxionScriptingNativeDir>
+    <FluxionScriptingNativeDir Condition="'$(FluxionScriptingNativeDir)' == ''">$(MSBuildThisFileDirectory)../../../../zig-out/lib</FluxionScriptingNativeDir>
+    <!-- Fluxion Reflect's C# layer: by default the checkout beside this one. -->
+    <FluxionReflectProject Condition="'$(FluxionReflectProject)' == ''">$(MSBuildThisFileDirectory)../../../../../fluxion-reflect/Code/Foundation/Reflection/Managed/Fluxion.Reflect.csproj</FluxionReflectProject>
+    <FluxionReflectNativeDir Condition="'$(FluxionReflectNativeDir)' == ''">$(FluxionScriptingNativeDir)</FluxionReflectNativeDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(FluxionReflectProject)" />
+    <None Include="$(FluxionScriptingNativeDir)/*fluxion_scripting.so;$(FluxionScriptingNativeDir)/*fluxion_scripting.dylib;$(FluxionScriptingNativeDir)/*fluxion_scripting.dll"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
