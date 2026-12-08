@@ -125,6 +125,8 @@ internal sealed unsafe class NativeText : IDisposable
 public sealed unsafe class ScriptApi : IDisposable
 {
     internal void* Handle;
+    /// <summary>The native object, for a layer built on this one.</summary>
+    public nint Pointer => (nint)Handle;
     public Registry Types { get; }
 
     public ScriptApi(Registry types)
@@ -302,6 +304,8 @@ public sealed unsafe class ScriptApi : IDisposable
 public sealed unsafe class ScriptHandles : IDisposable
 {
     internal fx_scripting_handles* Handle;
+    /// <summary>The native object, for a layer built on this one.</summary>
+    public nint Pointer => (nint)Handle;
 
     /// <summary>api says which classes extend which; null: a lookup is by exact class.</summary>
     public ScriptHandles(ScriptApi? api = null)
@@ -347,6 +351,8 @@ public sealed unsafe class ScriptHandles : IDisposable
 public sealed unsafe class ScriptEvents : IDisposable
 {
     internal void* Handle;
+    /// <summary>The native object, for a layer built on this one.</summary>
+    public nint Pointer => (nint)Handle;
     readonly Dictionary<ulong, (GCHandle Listener, ulong Owner)> managed = [];
 
     public ScriptEvents(ScriptApi api)
@@ -435,6 +441,8 @@ public interface IScriptRuntime
 public sealed unsafe class ScriptHost : IDisposable
 {
     internal void* Handle;
+    /// <summary>The native object, for a layer built on this one.</summary>
+    public nint Pointer => (nint)Handle;
     readonly List<GCHandle> runtimes = [];
     GCHandle self;
 
