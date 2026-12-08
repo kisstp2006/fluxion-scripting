@@ -37,8 +37,9 @@ public readonly unsafe struct ScriptEntry(delegate* unmanaged[Cdecl]<void*, void
 }
 
 /// <summary>A function or a method: its name, its parameters' types and names, its result, what calls it.</summary>
+/// <param name="flags">The caller's, as fx_scripting_function_desc's: a language layer may read them.</param>
 public readonly unsafe struct ScriptFunction(string name, delegate* unmanaged[Cdecl]<void*, void**, void*, void> invoke, ReflectType result,
-                                             ReflectType[] @params, string[]? names = null, string? doc = null, void* context = null)
+                                             ReflectType[] @params, string[]? names = null, string? doc = null, void* context = null, uint flags = 0)
 {
     public readonly string Name = name;
     public readonly delegate* unmanaged[Cdecl]<void*, void**, void*, void> Invoke = invoke;
@@ -47,6 +48,7 @@ public readonly unsafe struct ScriptFunction(string name, delegate* unmanaged[Cd
     public readonly string[]? Names = names;
     public readonly string? Doc = doc;
     public readonly void* Context = context;
+    public readonly uint Flags = flags;
 }
 
 public static unsafe class FluxionScripting
@@ -159,7 +161,7 @@ public sealed unsafe class ScriptApi : IDisposable
         return new()
         {
             name = t.Z(f.Name), doc = t.Z(f.Doc), @params = p, param_names = names, param_count = (nuint)f.Params.Length,
-            result = (void*)f.Result.Pointer, invoke = f.Invoke, context = f.Context,
+            result = (void*)f.Result.Pointer, invoke = f.Invoke, context = f.Context, flags = f.Flags,
         };
     }
 
