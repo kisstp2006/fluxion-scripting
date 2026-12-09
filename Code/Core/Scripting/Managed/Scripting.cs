@@ -38,9 +38,13 @@ public readonly unsafe struct ScriptEntry(delegate* unmanaged[Cdecl]<void*, void
 
 /// <summary>A function or a method: its name, its parameters' types and names, its result, what calls it.</summary>
 /// <param name="flags">The caller's, as fx_scripting_function_desc's: a language layer may read them.</param>
+/// <param name="defaults">Each parameter's default as the bytes of its type, or null for one a script must give; the core
+/// keeps a copy.</param>
 public readonly unsafe struct ScriptFunction(string name, delegate* unmanaged[Cdecl]<void*, void**, void*, void> invoke, ReflectType result,
-                                             ReflectType[] @params, string[]? names = null, string? doc = null, void* context = null, uint flags = 0)
+                                             ReflectType[] @params, string[]? names = null, string? doc = null, void* context = null, uint flags = 0,
+                                             byte[]?[]? defaults = null)
 {
+    public readonly byte[]?[]? Defaults = defaults;
     public readonly string Name = name;
     public readonly delegate* unmanaged[Cdecl]<void*, void**, void*, void> Invoke = invoke;
     public readonly ReflectType Result = result;
@@ -153,14 +157,26 @@ public sealed unsafe class ScriptApi : IDisposable
     {
         var p = (void**)t.Block(f.Params.Length * sizeof(void*));
         byte** names = f.Names == null ? null : (byte**)t.Block(f.Params.Length * sizeof(void*));
+        void** defaults = f.Defaults == null ? null : (void**)t.Block(f.Params.Length * sizeof(void*));
         for (int i = 0; i < f.Params.Length; i++)
         {
             p[i] = (void*)f.Params[i].Pointer;
             if (names != null && i < f.Names!.Length) names[i] = t.Z(f.Names[i]);
+            if (defaults != null)
+            {
+                var given = i < f.Defaults!.Length ? f.Defaults[i] : null;
+                defaults[i] = null;
+                if (given != null)
+                {
+                    var copy = (byte*)t.Block(Math.Max(given.Length, 1));
+                    given.CopyTo(new Span<byte>(copy, given.Length));
+                    defaults[i] = copy;
+                }
+            }
         }
         return new()
         {
-            name = t.Z(f.Name), doc = t.Z(f.Doc), @params = p, param_names = names, param_count = (nuint)f.Params.Length,
+            name = t.Z(f.Name), doc = t.Z(f.Doc), @params = p, param_names = names, param_defaults = defaults, param_count = (nuint)f.Params.Length,
             result = (void*)f.Result.Pointer, invoke = f.Invoke, context = f.Context, flags = f.Flags,
         };
     }
@@ -171,6 +187,18 @@ public sealed unsafe class ScriptApi : IDisposable
         var d = Describe(t, f);
         uint id;
         FluxionScripting.Check(fx_scripting_api_add_function(Handle, &d, &id), $"add {f.Name}");
+        return id;
+    }
+
+    /// <summary>A function, or a method by its <c>Class.method</c> name, given another signature, call, doc and flags in
+    /// place: its id stays, and what a language layer links by name afterwards finds the newer one. What linked to it
+    /// before holds the older call until its layer links it again.</summary>
+    public uint ReplaceFunction(in ScriptFunction f)
+    {
+        using var t = new NativeText();
+        var d = Describe(t, f);
+        uint id;
+        FluxionScripting.Check(fx_scripting_api_replace_function(Handle, &d, &id), $"replace {f.Name}");
         return id;
     }
 

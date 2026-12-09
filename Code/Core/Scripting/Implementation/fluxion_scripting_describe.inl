@@ -98,6 +98,36 @@ static void meet(seen *s, const fx_reflect_type *t) {
 static const char *const kind_names[] = {"void", "bool", "int", "float", "enum", "pointer", "string", "array",
                                          "list", "map", "record", "variant", "optional", "function", "opaque", "type"};
 
+/* A parameter's default, when it is a number, a bool or an enum's value: what a script that leaves it out is given. */
+static void put_default(out *o, const fx_reflect_type *t, const void *value) {
+    fx_reflect_kind kind = fx_reflect_type_kind(t);
+    if (kind == FX_REFLECT_ENUM) t = fx_reflect_type_child(t), kind = FX_REFLECT_INT;
+    size_t size = fx_reflect_type_size(t);
+    char number[48];
+    if (kind == FX_REFLECT_BOOL && size == 1) {
+        put_c(o, *(const uint8_t *)value ? ",\"default\":true" : ",\"default\":false");
+    } else if (kind == FX_REFLECT_INT && size >= 1 && size <= 8) {
+        uint64_t bits = 0;
+        memcpy(&bits, value, size);
+        put_c(o, ",\"default\":");
+        if (fx_reflect_type_is_signed(t) && size < 8 && (bits >> (size * 8 - 1)) & 1) bits |= ~0ull << (size * 8);
+        if (fx_reflect_type_is_signed(t)) put_i(o, (long long)bits);
+        else put_u(o, (unsigned long long)bits);
+    } else if (kind == FX_REFLECT_FLOAT && (size == 4 || size == 8)) {
+        double x;
+        if (size == 4) {
+            float single;
+            memcpy(&single, value, 4);
+            x = single;
+        } else {
+            memcpy(&x, value, 8);
+        }
+        if (x != x || x - x != 0) return; /* JSON has no NaN or infinity */
+        snprintf(number, sizeof number, ",\"default\":%.17g", x);
+        put_c(o, number);
+    }
+}
+
 static void put_params(out *o, const fx_reflect_type *fn, size_t first) {
     put_key(o, "params");
     put(o, "[", 1);
@@ -110,7 +140,10 @@ static void put_params(out *o, const fx_reflect_type *fn, size_t first) {
         put(o, ",", 1);
         put_key(o, "type");
         put_type_name(o, p->type);
-        if (p->default_value) put_c(o, ",\"optional\":true");
+        if (p->default_value) {
+            put_c(o, ",\"optional\":true");
+            put_default(o, p->type, p->default_value);
+        }
         put(o, "}", 1);
     }
     put_c(o, "],\"result\":");

@@ -164,8 +164,8 @@ typedef struct list {
 struct fx_scripting_api {
     fx_reflect_registry *types;
     const fx_reflect_type *handle;
-    /* Each item its own allocation, so a pointer to one lasts. */
-    list functions, classes, components, events, hooks;
+    /* Each item its own allocation, so a pointer to one lasts; the parameters' defaults, copied, as long as the API. */
+    list functions, classes, components, events, hooks, defaults;
     names function_names, method_names, class_names, component_names, event_names, hook_names;
 };
 
@@ -210,8 +210,8 @@ void fx_scripting_api_destroy(fx_scripting_api *api) {
     for (uint32_t i = 0; i < api->components.count; i++) free_text(AT(api->components, fx_scripting_component, i)->name), free_text(AT(api->components, fx_scripting_component, i)->doc);
     for (uint32_t i = 0; i < api->events.count; i++) free_text(AT(api->events, fx_scripting_event, i)->name), free_text(AT(api->events, fx_scripting_event, i)->doc);
     for (uint32_t i = 0; i < api->hooks.count; i++) free_text(AT(api->hooks, fx_scripting_hook, i)->name), free_text(AT(api->hooks, fx_scripting_hook, i)->doc);
-    list *lists[] = {&api->functions, &api->classes, &api->components, &api->events, &api->hooks};
-    for (size_t l = 0; l < 5; l++) {
+    list *lists[] = {&api->functions, &api->classes, &api->components, &api->events, &api->hooks, &api->defaults};
+    for (size_t l = 0; l < sizeof lists / sizeof lists[0]; l++) {
         for (uint32_t i = 0; i < lists[l]->count; i++) free(lists[l]->items[i]);
         free(lists[l]->items);
     }
@@ -243,14 +243,13 @@ static fx_scripting_status copy_attributes(const fx_reflect_attribute *from, siz
     return FX_SCRIPTING_OK;
 }
 
-/* A function, or a method of owner: its FUNCTION type takes the handle first. */
-static fx_scripting_status add_function(fx_scripting_api *api, const fx_scripting_function_desc *d, uint32_t owner, fx_reflect_str full,
-                                        uint32_t *id) {
-    const fx_reflect_type *params[64], *type;
+/* A function's FUNCTION type, a method's taking the handle first. Each default given is copied, to last as the API. */
+static fx_scripting_status function_type(fx_scripting_api *api, const fx_scripting_function_desc *d, size_t self, const fx_reflect_type **type) {
+    const fx_reflect_type *params[64];
     const char *param_names[64];
     const void *defaults[64];
     char unnamed[64][8];
-    size_t self = owner != FX_SCRIPTING_NONE, n = d->param_count + self;
+    size_t n = d->param_count + self;
     if (n > 64) return FX_SCRIPTING_INVALID_ARGUMENT;
     if (self) params[0] = api->handle, param_names[0] = "self", defaults[0] = NULL;
     for (size_t i = 0; i < d->param_count; i++) {
@@ -258,9 +257,25 @@ static fx_scripting_status add_function(fx_scripting_api *api, const fx_scriptin
         params[self + i] = d->params[i];
         /* Unnamed: "arg0", counted from the first after self. */
         param_names[self + i] = d->param_names && d->param_names[i] ? d->param_names[i] : (snprintf(unnamed[i], sizeof unnamed[i], "arg%zu", i), unnamed[i]);
-        defaults[self + i] = d->param_defaults ? d->param_defaults[i] : NULL;
+        defaults[self + i] = NULL;
+        if (d->param_defaults && d->param_defaults[i]) {
+            size_t size = fx_reflect_type_size(d->params[i]);
+            void *copy = list_add(&api->defaults, size ? size : 1);
+            if (!copy) return FX_SCRIPTING_OUT_OF_MEMORY;
+            memcpy(copy, d->param_defaults[i], size);
+            defaults[self + i] = copy;
+        }
     }
-    if (fx_reflect_registry_function_of(api->types, params, param_names, defaults, n, d->result, &type)) return FX_SCRIPTING_OUT_OF_MEMORY;
+    return fx_reflect_registry_function_of(api->types, params, param_names, defaults, n, d->result, type) ? FX_SCRIPTING_OUT_OF_MEMORY : FX_SCRIPTING_OK;
+}
+
+/* A function, or a method of owner. */
+static fx_scripting_status add_function(fx_scripting_api *api, const fx_scripting_function_desc *d, uint32_t owner, fx_reflect_str full,
+                                        uint32_t *id) {
+    size_t self = owner != FX_SCRIPTING_NONE;
+    const fx_reflect_type *type;
+    fx_scripting_status made = function_type(api, d, self, &type);
+    if (made) return made;
     fx_scripting_function *f = list_add(&api->functions, sizeof *f);
     if (!f) return FX_SCRIPTING_OUT_OF_MEMORY;
     uint32_t at = api->functions.count - 1;
@@ -285,6 +300,34 @@ fx_scripting_status fx_scripting_api_add_function(fx_scripting_api *api, const f
     fx_scripting_status s = add_function(api, d, FX_SCRIPTING_NONE, full, id);
     if (s && (!api->functions.count || AT(api->functions, fx_scripting_function, api->functions.count - 1)->name.ptr != full.ptr)) free_text(full);
     return s;
+}
+
+fx_scripting_status fx_scripting_api_replace_function(fx_scripting_api *api, const fx_scripting_function_desc *d, uint32_t *id) {
+    if (!api || !d || !d->name || !*d->name || !d->invoke) return FX_SCRIPTING_INVALID_ARGUMENT;
+    uint32_t at = names_find(&api->function_names, d->name, strlen(d->name));
+    if (at == FX_SCRIPTING_NONE) return FX_SCRIPTING_NOT_FOUND;
+    fx_scripting_function *f = api->functions.items[at];
+    const fx_reflect_type *type;
+    fx_scripting_status made = function_type(api, d, f->owner != FX_SCRIPTING_NONE, &type);
+    if (made) return made;
+    const fx_reflect_attribute *attributes;
+    if (copy_attributes(d->attributes, d->attribute_count, &attributes)) return FX_SCRIPTING_OUT_OF_MEMORY;
+    fx_reflect_str doc = copy_c(d->doc);
+    if (d->doc && !doc.ptr) {
+        free_attributes(attributes, d->attribute_count);
+        return FX_SCRIPTING_OUT_OF_MEMORY;
+    }
+    free_text(f->doc);
+    free_attributes(f->method.attributes, f->method.attribute_count);
+    f->doc = doc;
+    f->flags = d->flags;
+    f->method.type = type;
+    f->method.invoke = d->invoke;
+    f->method.context = d->context;
+    f->method.attributes = attributes;
+    f->method.attribute_count = d->attribute_count;
+    if (id) *id = at;
+    return FX_SCRIPTING_OK;
 }
 
 fx_scripting_status fx_scripting_api_add_class(fx_scripting_api *api, const fx_scripting_class_desc *d, uint32_t *id) {

@@ -186,6 +186,7 @@ extern fn CInt fx_scripting_api_add_class(Api api, ClassDesc* desc, uint* id);
 extern fn CInt fx_scripting_api_add_component(Api api, ComponentDesc* desc, uint* id);
 extern fn CInt fx_scripting_api_add_event(Api api, EventDesc* desc, uint* id);
 extern fn CInt fx_scripting_api_add_hook(Api api, HookDesc* desc, uint* id);
+extern fn CInt fx_scripting_api_replace_function(Api api, FunctionDesc* desc, uint* id);
 extern fn uint fx_scripting_api_function(Api api, char* name, usz len);
 extern fn uint fx_scripting_api_method(Api api, uint class_id, char* name, usz len);
 extern fn uint fx_scripting_api_class(Api api, char* name, usz len);
@@ -329,6 +330,14 @@ fn uint? Api.add_function(self, FunctionDesc desc)
 {
 	uint id;
 	check(fx_scripting_api_add_function(self, &desc, &id))!;
+	return id;
+}
+
+<* A function, or a method by its "Class.method" name, given another signature, call, doc and flags in place. *>
+fn uint? Api.replace_function(self, FunctionDesc desc)
+{
+	uint id;
+	check(fx_scripting_api_replace_function(self, &desc, &id))!;
 	return id;
 }
 

@@ -185,6 +185,7 @@ internal static unsafe partial class Native
     [LibraryImport(Lib)] internal static partial int fx_scripting_api_create(void* types, void** api);
     [LibraryImport(Lib)] internal static partial void fx_scripting_api_destroy(void* api);
     [LibraryImport(Lib)] internal static partial int fx_scripting_api_add_function(void* api, fx_scripting_function_desc* desc, uint* id);
+    [LibraryImport(Lib)] internal static partial int fx_scripting_api_replace_function(void* api, fx_scripting_function_desc* desc, uint* id);
     [LibraryImport(Lib)] internal static partial int fx_scripting_api_add_class(void* api, fx_scripting_class_desc* desc, uint* id);
     [LibraryImport(Lib)] internal static partial int fx_scripting_api_add_component(void* api, fx_scripting_component_desc* desc, uint* id);
     [LibraryImport(Lib)] internal static partial int fx_scripting_api_add_event(void* api, fx_scripting_event_desc* desc, uint* id);

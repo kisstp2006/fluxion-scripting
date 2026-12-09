@@ -97,6 +97,57 @@ static void test_functions(void) {
     FX_CHECK(fx_scripting_take_error(&e) && e.code == FX_REFLECT_ARGUMENT_TYPE);
 }
 
+/* ------------------------------------------------------------------ replacing */
+
+static void subtract(void *context, void *const *args, void *result) {
+    (void)context;
+    *(float *)result = *(float *)args[0] - *(float *)args[1];
+}
+
+static void node_y(void *context, void *const *args, void *result) {
+    (void)context;
+    Body *b = fx_scripting_handle_get(handles, *(fx_scripting_handle *)args[0], node_class);
+    *(float *)result = b ? b->y : -1;
+}
+
+static void test_replace(void) {
+    const fx_reflect_type *ints[] = {i32, i32};
+    fx_scripting_function_desc older = {.name = "math.scale", .params = ints, .param_count = 2, .result = i32, .invoke = divide};
+    uint32_t before, id;
+    OK(fx_scripting_api_add_function(api, &older, &before));
+    const fx_reflect_type *pair[] = {f32, f32};
+    const char *names[] = {"a", "b"};
+    float two = 2;
+    const void *defaults[] = {NULL, &two};
+    fx_scripting_function_desc newer = {.name = "math.scale", .doc = "a - b", .params = pair, .param_names = names, .param_defaults = defaults,
+                                        .param_count = 2, .result = f32, .invoke = subtract};
+    OK(fx_scripting_api_replace_function(api, &newer, &id));
+    two = 99; /* the core keeps a copy of the default */
+    FX_CHECK(id == before && fx_scripting_api_function(api, S("math.scale")) == before);
+    float a = 5, b = 1.5f, difference = 0;
+    void *args[] = {&a, &b};
+    OK(fx_scripting_call(api, id, args, &difference));
+    FX_CHECK(difference == 3.5f);
+    const fx_scripting_function *f = fx_scripting_api_function_at(api, id);
+    const fx_reflect_param *second = fx_reflect_type_param_at(f->method.type, 1);
+    FX_CHECK(second->type == f32 && *(const float *)second->default_value == 2 && fx_reflect_type_result(f->method.type) == f32);
+    newer.name = "math.nothing";
+    FX_CHECK(fx_scripting_api_replace_function(api, &newer, NULL) == FX_SCRIPTING_NOT_FOUND);
+
+    /* A method, by its Class.method name: still its class's, the handle first. */
+    fx_scripting_function_desc y = {.name = "Node.x", .result = f32, .invoke = node_y};
+    uint32_t x = fx_scripting_api_function(api, S("Node.x"));
+    OK(fx_scripting_api_replace_function(api, &y, &id));
+    Body spot = {3, 4, 5};
+    fx_scripting_handle h;
+    OK(fx_scripting_handle_create(handles, node_class, &spot, &h));
+    float got = 0;
+    void *self[] = {&h};
+    OK(fx_scripting_call(api, id, self, &got));
+    FX_CHECK(id == x && got == 4 && fx_scripting_api_function_at(api, id)->owner == node_class
+             && fx_scripting_api_method(api, node_class, S("x")) == x);
+}
+
 /* ------------------------------------------------------------------ classes and handles */
 
 static void test_classes(void) {
@@ -451,7 +502,7 @@ static void test_describe(void) {
     char *text = malloc(n + 1);
     FX_REQUIRE(text && fx_scripting_api_describe(api, text, n + 1) == n && strlen(text) == n);
     FX_CHECK(fx_json_valid((const uint8_t *)text, n, FX_JSON_SYNTAX_JSON, FX_JSON_FORMAT_JSON, 64, NULL));
-    const char *wanted[] = {"\"name\":\"math.add\",\"doc\":\"a + b\",\"params\":[{\"name\":\"a\",\"type\":\"float\"},{\"name\":\"b\",\"type\":\"float\",\"optional\":true}],\"result\":\"float\"",
+    const char *wanted[] = {"\"name\":\"math.add\",\"doc\":\"a + b\",\"params\":[{\"name\":\"a\",\"type\":\"float\"},{\"name\":\"b\",\"type\":\"float\",\"optional\":true,\"default\":1}],\"result\":\"float\"",
                             "\"name\":\"Entity\",\"type\":\"Body\",\"base\":\"Node\",\"methods\":[{\"name\":\"heal\",\"doc\":\"more health\",\"params\":[{\"name\":\"arg0\",\"type\":\"float\"}]",
                             "\"name\":\"hit\",\"payload\":\"float\"",
                             "\"name\":\"update\",\"params\":[{\"name\":\"dt\",\"type\":\"float\"}],\"result\":null",
@@ -487,6 +538,7 @@ int main(void) {
     test_events();
     test_host();
     test_describe();
+    test_replace();
 
     fx_scripting_host_destroy(host);
     fx_scripting_events_destroy(events);

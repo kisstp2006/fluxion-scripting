@@ -92,6 +92,9 @@ static unsafe class Program
     static void Add(void* context, void** args, void* result) => *(float*)result = *(float*)args[0] + *(float*)args[1];
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static void Subtract(void* context, void** args, void* result) => *(float*)result = *(float*)args[0] - *(float*)args[1];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static void Heal(void* context, void** args, void* result)
     {
         var b = (Body*)handles.Get(*(ulong*)args[0], entityClass);
@@ -122,6 +125,12 @@ static unsafe class Program
         int seven = 7, one = 1;
         api.Invoke(add, [Value.Of(types.Of<int>(), ref seven), Value.Of(types.Of<int>(), ref one)], Value.Of(f32, ref sum));
         Check(sum == 8, "called converted");
+
+        // Replaced in place: the same id, the newer call, and a default the core keeps a copy of.
+        uint scale = api.AddFunction(new ScriptFunction("math.scale", &Add, f32, [f32, f32]));
+        Check(api.ReplaceFunction(new ScriptFunction("math.scale", &Subtract, f32, [f32, f32], ["a", "b"], defaults: [null, BitConverter.GetBytes(2f)])) == scale
+              && api.Call(scale, args, &sum) == ScriptingStatus.Ok && sum == -1.5f, "replaced, its id kept and its newer call made");
+        Check(api.Describe().Contains("\"name\":\"b\",\"type\":\"float\",\"optional\":true,\"default\":2"), "and its default described");
 
         // A class, its method through a handle, the handle stale after.
         entityClass = api.AddClass("Entity", body, methods: new ScriptFunction("heal", &Heal, f32, [f32]));

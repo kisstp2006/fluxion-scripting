@@ -232,6 +232,14 @@ FX_SCRIPTING_API fx_scripting_status fx_scripting_api_add_component(fx_scripting
 FX_SCRIPTING_API fx_scripting_status fx_scripting_api_add_event(fx_scripting_api *api, const fx_scripting_event_desc *desc, uint32_t *id);
 FX_SCRIPTING_API fx_scripting_status fx_scripting_api_add_hook(fx_scripting_api *api, const fx_scripting_hook_desc *desc, uint32_t *id);
 
+/* A function, or a method by its "Class.method" name, given another
+ * signature, call, doc and flags in place: its id stays, so what a language
+ * layer links by name afterwards finds the newer one. What linked to it before
+ * holds the older call, and is linked again by its layer. NOT_FOUND for a name
+ * no function has. id may be NULL. */
+FX_SCRIPTING_API fx_scripting_status fx_scripting_api_replace_function(fx_scripting_api *api, const fx_scripting_function_desc *desc,
+                                                                       uint32_t *id);
+
 /* By name, through a hash: FX_SCRIPTING_NONE when there is none. A method's
  * name is "Class.method"; fx_scripting_api_method also looks in the bases. */
 FX_SCRIPTING_API uint32_t fx_scripting_api_function(const fx_scripting_api *api, const char *name, size_t len);
