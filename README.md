@@ -9,7 +9,7 @@ implementation and nothing about a language is built into it.
 
 | Part | What it is |
 | --- | --- |
-| `fx_scripting_api` | The functions, classes and their methods, components, events and hooks the engine gives, over a reflection registry; called by id or with converted values, and described as JSON with each parameter's default. A function or method reloaded with another signature is replaced in place, its id kept. |
+| `fx_scripting_api` | The functions, classes and their methods, components, events and hooks the engine gives, over a reflection registry; called by id or with converted values, and described as JSON with each parameter's default. Reloaded code gives a function, method, class, component, event or hook again in place, its id kept, and adds a method to a class it had. |
 | `fx_scripting_handles` | Engine objects as a script holds them: a generational handle that goes stale when the object goes, looked up inline. |
 | `fx_scripting_events` | Who listens to what: emitted now, or posted and flushed later; listeners owned by a module go with it. |
 | `fx_scripting_host` | The runtimes (C#, a graph VM...), the modules they load, hot reload that keeps the old code when the new does not load, and what went wrong where. |

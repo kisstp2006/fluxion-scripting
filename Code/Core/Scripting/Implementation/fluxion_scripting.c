@@ -330,11 +330,21 @@ fx_scripting_status fx_scripting_api_replace_function(fx_scripting_api *api, con
     return FX_SCRIPTING_OK;
 }
 
+/* "Class.method", allocated. */
+static fx_reflect_str method_name(fx_reflect_str owner, const char *name) {
+    size_t len = strlen(name);
+    char *full = malloc(owner.len + 1 + len + 1);
+    if (!full) return (fx_reflect_str){NULL, 0};
+    memcpy(full, owner.ptr, owner.len);
+    full[owner.len] = '.';
+    memcpy(full + owner.len + 1, name, len + 1);
+    return (fx_reflect_str){full, owner.len + 1 + len};
+}
+
 fx_scripting_status fx_scripting_api_add_class(fx_scripting_api *api, const fx_scripting_class_desc *d, uint32_t *id) {
     if (!d || !d->name || !*d->name || !d->type || (d->method_count && !d->methods)) return FX_SCRIPTING_INVALID_ARGUMENT;
     if (d->base != FX_SCRIPTING_NONE && d->base >= api->classes.count) return FX_SCRIPTING_NOT_FOUND;
     if (taken(&api->class_names, d->name)) return FX_SCRIPTING_NAME_TAKEN;
-    size_t class_len = strlen(d->name);
     for (size_t i = 0; i < d->method_count; i++) {
         if (!d->methods[i].name || !*d->methods[i].name || !d->methods[i].invoke) return FX_SCRIPTING_INVALID_ARGUMENT;
         for (size_t j = 0; j < i; j++)
@@ -346,16 +356,89 @@ fx_scripting_status fx_scripting_api_add_class(fx_scripting_api *api, const fx_s
     *c = (fx_scripting_class){copy_c(d->name), copy_c(d->doc), d->type, d->base, api->functions.count, (uint32_t)d->method_count};
     if (!c->name.ptr || !names_put(&api->class_names, c->name, hash_of(c->name.ptr, c->name.len, 0), at)) return FX_SCRIPTING_OUT_OF_MEMORY;
     for (size_t i = 0; i < d->method_count; i++) {
-        size_t len = strlen(d->methods[i].name);
-        char *full = malloc(class_len + 1 + len + 1);
-        if (!full) return FX_SCRIPTING_OUT_OF_MEMORY;
-        memcpy(full, d->name, class_len);
-        full[class_len] = '.';
-        memcpy(full + class_len + 1, d->methods[i].name, len + 1);
-        fx_scripting_status s = add_function(api, &d->methods[i], at, (fx_reflect_str){full, class_len + 1 + len}, NULL);
+        fx_reflect_str full = method_name(c->name, d->methods[i].name);
+        if (!full.ptr) return FX_SCRIPTING_OUT_OF_MEMORY;
+        fx_scripting_status s = add_function(api, &d->methods[i], at, full, NULL);
         if (s) return s;
     }
     if (id) *id = at;
+    return FX_SCRIPTING_OK;
+}
+
+fx_scripting_status fx_scripting_api_add_method(fx_scripting_api *api, uint32_t class_id, const fx_scripting_function_desc *d, uint32_t *id) {
+    if (!api || !d || !d->name || !*d->name || !d->invoke) return FX_SCRIPTING_INVALID_ARGUMENT;
+    if (class_id >= api->classes.count) return FX_SCRIPTING_NOT_FOUND;
+    fx_reflect_str full = method_name(AT(api->classes, fx_scripting_class, class_id)->name, d->name);
+    if (!full.ptr) return FX_SCRIPTING_OUT_OF_MEMORY;
+    fx_scripting_status s = names_find(&api->function_names, full.ptr, full.len) != FX_SCRIPTING_NONE ? FX_SCRIPTING_NAME_TAKEN
+                                                                                                       : add_function(api, d, class_id, full, id);
+    if (s && (!api->functions.count || AT(api->functions, fx_scripting_function, api->functions.count - 1)->name.ptr != full.ptr)) free_text(full);
+    return s;
+}
+
+/* The item of that name in l through t, or NULL. */
+static void *named(const list *l, const names *t, const char *name) {
+    uint32_t at = name ? names_find(t, name, strlen(name)) : FX_SCRIPTING_NONE;
+    return at == FX_SCRIPTING_NONE ? NULL : l->items[at];
+}
+
+/* doc copied in place of *into: false when out of memory. */
+static bool replace_doc(fx_reflect_str *into, const char *doc) {
+    fx_reflect_str copy = copy_c(doc);
+    if (!copy.ptr) return false;
+    free_text(*into);
+    *into = copy;
+    return true;
+}
+
+fx_scripting_status fx_scripting_api_replace_class(fx_scripting_api *api, const fx_scripting_class_desc *d, uint32_t *id) {
+    if (!api || !d || !d->name || !d->type) return FX_SCRIPTING_INVALID_ARGUMENT;
+    fx_scripting_class *c = named(&api->classes, &api->class_names, d->name);
+    if (!c) return FX_SCRIPTING_NOT_FOUND;
+    uint32_t at = names_find(&api->class_names, d->name, strlen(d->name));
+    /* A base added before it, as when it was added: no class extends itself. */
+    if (d->base != FX_SCRIPTING_NONE && d->base >= at) return FX_SCRIPTING_NOT_FOUND;
+    if (!replace_doc(&c->doc, d->doc)) return FX_SCRIPTING_OUT_OF_MEMORY;
+    c->type = d->type;
+    c->base = d->base;
+    if (id) *id = at;
+    return FX_SCRIPTING_OK;
+}
+
+fx_scripting_status fx_scripting_api_replace_component(fx_scripting_api *api, const fx_scripting_component_desc *d, uint32_t *id) {
+    if (!api || !d || !d->name || !d->type || !d->ops || !d->ops->get) return FX_SCRIPTING_INVALID_ARGUMENT;
+    fx_scripting_component *c = named(&api->components, &api->component_names, d->name);
+    if (!c) return FX_SCRIPTING_NOT_FOUND;
+    if (!replace_doc(&c->doc, d->doc)) return FX_SCRIPTING_OUT_OF_MEMORY;
+    c->type = d->type;
+    c->ops = *d->ops;
+    c->context = d->context;
+    if (id) *id = names_find(&api->component_names, d->name, strlen(d->name));
+    return FX_SCRIPTING_OK;
+}
+
+fx_scripting_status fx_scripting_api_replace_event(fx_scripting_api *api, const fx_scripting_event_desc *d, uint32_t *id) {
+    if (!api || !d || !d->name) return FX_SCRIPTING_INVALID_ARGUMENT;
+    fx_scripting_event *e = named(&api->events, &api->event_names, d->name);
+    if (!e) return FX_SCRIPTING_NOT_FOUND;
+    if (!replace_doc(&e->doc, d->doc)) return FX_SCRIPTING_OUT_OF_MEMORY;
+    e->payload = d->payload;
+    if (id) *id = names_find(&api->event_names, d->name, strlen(d->name));
+    return FX_SCRIPTING_OK;
+}
+
+fx_scripting_status fx_scripting_api_replace_hook(fx_scripting_api *api, const fx_scripting_hook_desc *d, uint32_t *id) {
+    if (!api || !d || !d->name || (d->param_count && !d->params)) return FX_SCRIPTING_INVALID_ARGUMENT;
+    fx_scripting_hook *h = named(&api->hooks, &api->hook_names, d->name);
+    if (!h) return FX_SCRIPTING_NOT_FOUND;
+    for (size_t i = 0; i < d->param_count; i++)
+        if (!d->params[i]) return FX_SCRIPTING_INVALID_ARGUMENT;
+    const fx_reflect_type *type;
+    if (fx_reflect_registry_function_of(api->types, d->params, d->param_names, NULL, d->param_count, d->result, &type) ||
+        !replace_doc(&h->doc, d->doc))
+        return FX_SCRIPTING_OUT_OF_MEMORY;
+    h->type = type;
+    if (id) *id = names_find(&api->hook_names, d->name, strlen(d->name));
     return FX_SCRIPTING_OK;
 }
 

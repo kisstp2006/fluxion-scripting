@@ -153,7 +153,8 @@ typedef struct fx_scripting_class {
     fx_reflect_str doc;
     const fx_reflect_type *type;
     uint32_t base;
-    /* Its own methods' function ids: first .. first + count - 1. */
+    /* The function ids of the methods given with it: first .. first + count - 1.
+     * One added later (fx_scripting_api_add_method) is a function it owns. */
     uint32_t first_method, method_count;
 } fx_scripting_class;
 
@@ -239,6 +240,24 @@ FX_SCRIPTING_API fx_scripting_status fx_scripting_api_add_hook(fx_scripting_api 
  * no function has. id may be NULL. */
 FX_SCRIPTING_API fx_scripting_status fx_scripting_api_replace_function(fx_scripting_api *api, const fx_scripting_function_desc *desc,
                                                                        uint32_t *id);
+
+/* A method more for a class added before, named "Class.method" in the core.
+ * NAME_TAKEN when the class has one of that name. id may be NULL. */
+FX_SCRIPTING_API fx_scripting_status fx_scripting_api_add_method(fx_scripting_api *api, uint32_t class_id, const fx_scripting_function_desc *desc,
+                                                                 uint32_t *id);
+
+/* Given again in place by name, its id kept, as code loaded again gives it:
+ * a class its record, base and doc, its methods left as they are (replace or
+ * add them by name); a component its record, ops, context and doc; an event
+ * its payload and doc; a hook its signature and doc. What linked to it before
+ * is linked again by its layer. An event's posts still queued carry the older
+ * payload: flush them first. NOT_FOUND for a name none of its kind has. id may
+ * be NULL. */
+FX_SCRIPTING_API fx_scripting_status fx_scripting_api_replace_class(fx_scripting_api *api, const fx_scripting_class_desc *desc, uint32_t *id);
+FX_SCRIPTING_API fx_scripting_status fx_scripting_api_replace_component(fx_scripting_api *api, const fx_scripting_component_desc *desc,
+                                                                        uint32_t *id);
+FX_SCRIPTING_API fx_scripting_status fx_scripting_api_replace_event(fx_scripting_api *api, const fx_scripting_event_desc *desc, uint32_t *id);
+FX_SCRIPTING_API fx_scripting_status fx_scripting_api_replace_hook(fx_scripting_api *api, const fx_scripting_hook_desc *desc, uint32_t *id);
 
 /* By name, through a hash: FX_SCRIPTING_NONE when there is none. A method's
  * name is "Class.method"; fx_scripting_api_method also looks in the bases. */

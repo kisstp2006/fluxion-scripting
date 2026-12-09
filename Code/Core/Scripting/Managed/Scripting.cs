@@ -202,42 +202,84 @@ public sealed unsafe class ScriptApi : IDisposable
         return id;
     }
 
+    /// <summary>A method more for a class added before, named <c>Class.method</c> in the core.</summary>
+    public uint AddMethod(uint classId, in ScriptFunction f)
+    {
+        using var t = new NativeText();
+        var d = Describe(t, f);
+        uint id;
+        FluxionScripting.Check(fx_scripting_api_add_method(Handle, classId, &d, &id), $"add {f.Name}");
+        return id;
+    }
+
     /// <summary>A class of engine object held by handle; its methods take the handle first.</summary>
-    public uint AddClass(string name, ReflectType type, uint @base = FluxionScripting.None, string? doc = null, params ReadOnlySpan<ScriptFunction> methods)
+    public uint AddClass(string name, ReflectType type, uint @base = FluxionScripting.None, string? doc = null, params ReadOnlySpan<ScriptFunction> methods) =>
+        Class(replace: false, name, type, @base, doc, methods);
+
+    /// <summary>A class given again in place, its id kept: its record, base and doc. Its methods are left as they are:
+    /// <see cref="ReplaceFunction"/> or <see cref="AddMethod"/> them by name.</summary>
+    public uint ReplaceClass(string name, ReflectType type, uint @base = FluxionScripting.None, string? doc = null) =>
+        Class(replace: true, name, type, @base, doc, []);
+
+    private uint Class(bool replace, string name, ReflectType type, uint @base, string? doc, ReadOnlySpan<ScriptFunction> methods)
     {
         using var t = new NativeText();
         var m = (fx_scripting_function_desc*)t.Block(methods.Length * sizeof(fx_scripting_function_desc));
         for (int i = 0; i < methods.Length; i++) m[i] = Describe(t, methods[i]);
         var d = new fx_scripting_class_desc { name = t.Z(name), doc = t.Z(doc), type = (void*)type.Pointer, @base = @base, methods = m, method_count = (nuint)methods.Length };
         uint id;
-        FluxionScripting.Check(fx_scripting_api_add_class(Handle, &d, &id), $"add {name}");
+        FluxionScripting.Check(replace ? fx_scripting_api_replace_class(Handle, &d, &id) : fx_scripting_api_add_class(Handle, &d, &id), Doing(replace, name));
         return id;
     }
 
     /// <summary>A component reached on an entity's handle through get, add and remove.</summary>
     public uint AddComponent(string name, ReflectType type, delegate* unmanaged[Cdecl]<void*, ulong, void*> get,
                              delegate* unmanaged[Cdecl]<void*, ulong, void*> add, delegate* unmanaged[Cdecl]<void*, ulong, byte> remove,
-                             void* context = null, string? doc = null)
+                             void* context = null, string? doc = null) =>
+        Component(replace: false, name, type, get, add, remove, context, doc);
+
+    /// <summary>A component given again in place, its id kept: its record, calls, context and doc.</summary>
+    public uint ReplaceComponent(string name, ReflectType type, delegate* unmanaged[Cdecl]<void*, ulong, void*> get,
+                                 delegate* unmanaged[Cdecl]<void*, ulong, void*> add, delegate* unmanaged[Cdecl]<void*, ulong, byte> remove,
+                                 void* context = null, string? doc = null) =>
+        Component(replace: true, name, type, get, add, remove, context, doc);
+
+    private uint Component(bool replace, string name, ReflectType type, delegate* unmanaged[Cdecl]<void*, ulong, void*> get,
+                           delegate* unmanaged[Cdecl]<void*, ulong, void*> add, delegate* unmanaged[Cdecl]<void*, ulong, byte> remove,
+                           void* context, string? doc)
     {
         using var t = new NativeText();
         var ops = new fx_scripting_component_ops { get = get, add = add, remove = remove };
         var d = new fx_scripting_component_desc { name = t.Z(name), doc = t.Z(doc), type = (void*)type.Pointer, ops = &ops, context = context };
         uint id;
-        FluxionScripting.Check(fx_scripting_api_add_component(Handle, &d, &id), $"add {name}");
+        FluxionScripting.Check(replace ? fx_scripting_api_replace_component(Handle, &d, &id) : fx_scripting_api_add_component(Handle, &d, &id), Doing(replace, name));
         return id;
     }
 
-    public uint AddEvent(string name, ReflectType payload = default, string? doc = null)
+    public uint AddEvent(string name, ReflectType payload = default, string? doc = null) => Event(replace: false, name, payload, doc);
+
+    /// <summary>An event given again in place, its id kept: its payload and doc. Posts still queued carry the older
+    /// payload: flush them first.</summary>
+    public uint ReplaceEvent(string name, ReflectType payload = default, string? doc = null) => Event(replace: true, name, payload, doc);
+
+    private uint Event(bool replace, string name, ReflectType payload, string? doc)
     {
         using var t = new NativeText();
         var d = new fx_scripting_event_desc { name = t.Z(name), doc = t.Z(doc), payload = (void*)payload.Pointer };
         uint id;
-        FluxionScripting.Check(fx_scripting_api_add_event(Handle, &d, &id), $"add {name}");
+        FluxionScripting.Check(replace ? fx_scripting_api_replace_event(Handle, &d, &id) : fx_scripting_api_add_event(Handle, &d, &id), Doing(replace, name));
         return id;
     }
 
     /// <summary>Something the engine calls in a script, if the script has it.</summary>
-    public uint AddHook(string name, ReflectType result = default, ReflectType[]? @params = null, string[]? names = null, string? doc = null)
+    public uint AddHook(string name, ReflectType result = default, ReflectType[]? @params = null, string[]? names = null, string? doc = null) =>
+        Hook(replace: false, name, result, @params, names, doc);
+
+    /// <summary>A hook given again in place, its id kept: its signature and doc.</summary>
+    public uint ReplaceHook(string name, ReflectType result = default, ReflectType[]? @params = null, string[]? names = null, string? doc = null) =>
+        Hook(replace: true, name, result, @params, names, doc);
+
+    private uint Hook(bool replace, string name, ReflectType result, ReflectType[]? @params, string[]? names, string? doc)
     {
         using var t = new NativeText();
         @params ??= [];
@@ -250,9 +292,11 @@ public sealed unsafe class ScriptApi : IDisposable
         }
         var d = new fx_scripting_hook_desc { name = t.Z(name), doc = t.Z(doc), @params = p, param_names = n, param_count = (nuint)@params.Length, result = (void*)result.Pointer };
         uint id;
-        FluxionScripting.Check(fx_scripting_api_add_hook(Handle, &d, &id), $"add {name}");
+        FluxionScripting.Check(replace ? fx_scripting_api_replace_hook(Handle, &d, &id) : fx_scripting_api_add_hook(Handle, &d, &id), Doing(replace, name));
         return id;
     }
+
+    private static string Doing(bool replace, string name) => (replace ? "replace " : "add ") + name;
 
     static uint Find(void* api, string name, delegate*<void*, byte*, nuint, uint> lookup)
     {

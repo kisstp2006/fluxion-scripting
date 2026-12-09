@@ -520,6 +520,47 @@ static void test_describe(void) {
     free(text);
 }
 
+/* Each given again in place, as code loaded again gives it: its id kept. */
+static void test_replace_shapes(void) {
+    fx_scripting_function_desc y = {.name = "y", .result = f32, .invoke = node_y};
+    uint32_t id;
+    OK(fx_scripting_api_add_method(api, node_class, &y, &id));
+    FX_CHECK(fx_scripting_api_method(api, node_class, S("y")) == id && fx_scripting_api_method(api, entity_class, S("y")) == id
+             && fx_scripting_api_function_at(api, id)->owner == node_class);
+    FX_CHECK(fx_scripting_api_add_method(api, node_class, &y, NULL) == FX_SCRIPTING_NAME_TAKEN
+             && fx_scripting_api_add_method(api, 99, &y, NULL) == FX_SCRIPTING_NOT_FOUND);
+    size_t n = fx_scripting_api_describe(api, NULL, 0);
+    char *text = malloc(n + 1);
+    FX_REQUIRE(text && fx_scripting_api_describe(api, text, n + 1) == n);
+    const char *node = strstr(text, "{\"name\":\"Node\""), *added = strstr(text, "{\"name\":\"y\""), *next = strstr(text, "{\"name\":\"Entity\"");
+    FX_CHECK(node && added && next && node < added && added < next);
+    free(text);
+
+    fx_scripting_class_desc moved = {.name = "Node", .doc = "moved", .type = body_type, .base = FX_SCRIPTING_NONE};
+    OK(fx_scripting_api_replace_class(api, &moved, &id));
+    FX_CHECK(id == node_class && fx_scripting_api_class_at(api, id)->doc.len == 5);
+    moved.base = entity_class;
+    FX_CHECK(fx_scripting_api_replace_class(api, &moved, NULL) == FX_SCRIPTING_NOT_FOUND);
+
+    uint32_t body = fx_scripting_api_component(api, S("Body"));
+    const fx_scripting_component *older = fx_scripting_api_component_at(api, body);
+    fx_scripting_component_desc component = {.name = "Body", .doc = "again", .type = body_type, .ops = &older->ops};
+    OK(fx_scripting_api_replace_component(api, &component, &id));
+    FX_CHECK(id == body && fx_scripting_api_component_at(api, id)->doc.len == 5);
+
+    fx_scripting_event_desc hit = {.name = "hit", .payload = i32};
+    OK(fx_scripting_api_replace_event(api, &hit, &id));
+    FX_CHECK(id == hit_event && fx_scripting_api_event_at(api, id)->payload == i32);
+
+    const fx_reflect_type *two[] = {f32, f32};
+    const char *names[] = {"dt", "scale"};
+    fx_scripting_hook_desc update = {.name = "update", .params = two, .param_names = names, .param_count = 2};
+    OK(fx_scripting_api_replace_hook(api, &update, &id));
+    FX_CHECK(id == update_hook && fx_reflect_type_param_count(fx_scripting_api_hook_at(api, id)->type) == 2);
+    update.name = "nothing";
+    FX_CHECK(fx_scripting_api_replace_hook(api, &update, NULL) == FX_SCRIPTING_NOT_FOUND);
+}
+
 int main(void) {
     FX_REQUIRE(fx_scripting_abi_version() == FX_SCRIPTING_ABI_VERSION);
     OK(fx_reflect_registry_create(&types) == FX_REFLECT_OK ? FX_SCRIPTING_OK : FX_SCRIPTING_OUT_OF_MEMORY);
@@ -539,6 +580,7 @@ int main(void) {
     test_host();
     test_describe();
     test_replace();
+    test_replace_shapes();
 
     fx_scripting_host_destroy(host);
     fx_scripting_events_destroy(events);

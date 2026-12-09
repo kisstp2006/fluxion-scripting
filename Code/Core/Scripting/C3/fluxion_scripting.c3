@@ -187,6 +187,11 @@ extern fn CInt fx_scripting_api_add_component(Api api, ComponentDesc* desc, uint
 extern fn CInt fx_scripting_api_add_event(Api api, EventDesc* desc, uint* id);
 extern fn CInt fx_scripting_api_add_hook(Api api, HookDesc* desc, uint* id);
 extern fn CInt fx_scripting_api_replace_function(Api api, FunctionDesc* desc, uint* id);
+extern fn CInt fx_scripting_api_add_method(Api api, uint class_id, FunctionDesc* desc, uint* id);
+extern fn CInt fx_scripting_api_replace_class(Api api, ClassDesc* desc, uint* id);
+extern fn CInt fx_scripting_api_replace_component(Api api, ComponentDesc* desc, uint* id);
+extern fn CInt fx_scripting_api_replace_event(Api api, EventDesc* desc, uint* id);
+extern fn CInt fx_scripting_api_replace_hook(Api api, HookDesc* desc, uint* id);
 extern fn uint fx_scripting_api_function(Api api, char* name, usz len);
 extern fn uint fx_scripting_api_method(Api api, uint class_id, char* name, usz len);
 extern fn uint fx_scripting_api_class(Api api, char* name, usz len);
@@ -338,6 +343,51 @@ fn uint? Api.replace_function(self, FunctionDesc desc)
 {
 	uint id;
 	check(fx_scripting_api_replace_function(self, &desc, &id))!;
+	return id;
+}
+
+<* A method more for a class added before, named "Class.method" in the core. *>
+fn uint? Api.add_method(self, uint class_id, FunctionDesc desc)
+{
+	uint id;
+	check(fx_scripting_api_add_method(self, class_id, &desc, &id))!;
+	return id;
+}
+
+<* A class given again in place, its id kept: its record, base and doc; its methods are left as they are. *>
+fn uint? Api.replace_class(self, ZString name, Type type, uint base = NONE, ZString doc = null)
+{
+	ClassDesc d = { .name = name, .doc = doc, .type = type, .base = base };
+	uint id;
+	check(fx_scripting_api_replace_class(self, &d, &id))!;
+	return id;
+}
+
+<* A component given again in place, its id kept: its record, calls, context and doc. *>
+fn uint? Api.replace_component(self, ZString name, Type type, ComponentOps* ops, void* context = null, ZString doc = null)
+{
+	ComponentDesc d = { .name = name, .doc = doc, .type = type, .ops = ops, .context = context };
+	uint id;
+	check(fx_scripting_api_replace_component(self, &d, &id))!;
+	return id;
+}
+
+<* An event given again in place, its id kept: its payload and doc. Posts still queued carry the older payload. *>
+fn uint? Api.replace_event(self, ZString name, Type payload = (Type)null, ZString doc = null)
+{
+	EventDesc d = { .name = name, .doc = doc, .payload = payload };
+	uint id;
+	check(fx_scripting_api_replace_event(self, &d, &id))!;
+	return id;
+}
+
+<* A hook given again in place, its id kept: its signature and doc. *>
+fn uint? Api.replace_hook(self, ZString name, Type[] params = {}, ZString[] names = {}, Type result = (Type)null, ZString doc = null)
+{
+	HookDesc d = { .name = name, .doc = doc, .params = params.ptr, .param_names = names.len ? names.ptr : null,
+	               .param_count = params.len, .result = result };
+	uint id;
+	check(fx_scripting_api_replace_hook(self, &d, &id))!;
 	return id;
 }
 

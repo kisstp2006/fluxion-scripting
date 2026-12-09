@@ -285,9 +285,11 @@ size_t fx_scripting_api_describe(const fx_scripting_api *api, char *buffer, size
             put_str(&o, AT(api->classes, fx_scripting_class, c->base)->name);
         }
         put_c(&o, ",\"methods\":[");
-        for (uint32_t m = 0; m < c->method_count; m++) {
-            const fx_scripting_function *f = AT(api->functions, fx_scripting_function, c->first_method + m);
-            if (m) put(&o, ",", 1);
+        /* Those given with it, then any added later. */
+        for (uint32_t m = c->first_method, n = 0; m < api->functions.count; m++) {
+            const fx_scripting_function *f = AT(api->functions, fx_scripting_function, m);
+            if (f->owner != i) continue;
+            if (n++) put(&o, ",", 1);
             put_function(&o, f, true);
             meet(&types, f->method.type);
         }

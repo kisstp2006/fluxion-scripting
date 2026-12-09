@@ -136,6 +136,9 @@ static unsafe class Program
         entityClass = api.AddClass("Entity", body, methods: new ScriptFunction("heal", &Heal, f32, [f32]));
         uint heal = api.Method(entityClass, "heal");
         Check(heal == api.Function("Entity.heal") && api.FunctionOwner(heal) == entityClass, "a method");
+        uint added = api.AddMethod(entityClass, new ScriptFunction("more", &Heal, f32, [f32]));
+        Check(api.Method(entityClass, "more") == added && api.FunctionOwner(added) == entityClass && api.ReplaceClass("Entity", body, doc: "moved") == entityClass
+              && api.Describe().Contains("\"name\":\"Entity\",\"doc\":\"moved\""), "a method added to it, and the class given again in place");
         using (handles = new ScriptHandles(api))
         {
             var hero = (Body*)NativeMemory.AllocZeroed((nuint)sizeof(Body));
@@ -171,6 +174,8 @@ static unsafe class Program
 
         // A runtime in C#, through the host.
         uint update = api.AddHook("update", default, [f32], ["dt"], "every frame");
+        Check(api.ReplaceHook("update", default, [f32], ["dt"], "each frame") == update && api.ReplaceEvent("tick", default, "each tick") == tick,
+              "a hook and an event given again in place");
         using var host = new ScriptHost(api, events);
         var toy = new Toy();
         host.AddRuntime(toy);
@@ -203,8 +208,8 @@ static unsafe class Program
 
         // The description.
         var json = api.Describe();
-        Check(json.Contains("\"name\":\"math.add\",\"doc\":\"a + b\"") && json.Contains("\"name\":\"Entity\",\"type\":\"Body\"") &&
-              json.Contains("\"name\":\"update\",\"doc\":\"every frame\",\"params\":[{\"name\":\"dt\",\"type\":\"float\"}]"), "described: " + json);
+        Check(json.Contains("\"name\":\"math.add\",\"doc\":\"a + b\"") && json.Contains("\"name\":\"Entity\",\"doc\":\"moved\",\"type\":\"Body\"") &&
+              json.Contains("\"name\":\"update\",\"doc\":\"each frame\",\"params\":[{\"name\":\"dt\",\"type\":\"float\"}]"), "described: " + json);
         ulong fp = api.Fingerprint;
         api.AddEvent("more");
         Check(fp != 0 && api.Fingerprint != fp, "the fingerprint follows the API");
