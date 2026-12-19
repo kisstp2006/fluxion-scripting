@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The C# layer: an engine's API given from C#, handles and events, and a
 // runtime written in C# loaded, reloaded wrong and right, raising and
 // reporting through the host. Run with `zig build test-managed`.

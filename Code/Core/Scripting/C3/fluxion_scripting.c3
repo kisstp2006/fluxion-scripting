@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 <*
  Fluxion Scripting for C3: what an engine gives its scripts, handles to
  engine objects, events, and a host running every language's modules with

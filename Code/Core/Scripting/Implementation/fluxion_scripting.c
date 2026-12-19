@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSL-1.0 */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /*
  * The API, raised errors, handles and events here; the host, its modules
  * and their diagnostics in fluxion_scripting_host.inl; the API as JSON in

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSL-1.0 */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* What an engine does with its scripts every frame, timed: calls into the
  * engine by id and with conversion, against a plain function pointer and
  * reflection's call by name; handles looked up, made and let go of; events

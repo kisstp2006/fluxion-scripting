@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // fluxion_scripting.h as C# sees it: the structs laid out as C lays them out,
 // and the calls.
 using System.Runtime.CompilerServices;

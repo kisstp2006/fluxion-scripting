@@ -143,8 +143,8 @@ zig build test-managed          # the C# layer (.NET 10)
 
 ## Licence
 
-`SPDX-License-Identifier: BSL-1.0`
+`SPDX-License-Identifier: MIT OR Apache-2.0`
 
-[Boost Software License 1.0](LICENSE) - use it, change it, ship it, in
-anything. The one obligation is that the copyright notice and the licence
-text travel with the *source*; a binary built from it carries nothing.
+MIT OR Apache-2.0, at your option: [LICENSE-MIT](LICENSE-MIT) and
+[LICENSE-APACHE](LICENSE-APACHE) - use it, change it, ship it, in anything,
+under whichever of the two suits you.

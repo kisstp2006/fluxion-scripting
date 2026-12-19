@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Fluxion Scripting from C#: what the engine gives its scripts (ScriptApi),
 // handles to engine objects (ScriptHandles), events (ScriptEvents), and the
 // host that runs every language's modules (ScriptHost), a C# runtime among

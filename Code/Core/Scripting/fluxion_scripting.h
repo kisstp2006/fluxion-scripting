@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSL-1.0 */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /*
  * Fluxion Scripting: what an engine gives its scripts, said once, for every
  * language that runs them.

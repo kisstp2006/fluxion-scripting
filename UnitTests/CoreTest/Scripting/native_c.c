@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSL-1.0 */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* The C API from C: a small engine's API - functions, classes over handles,
  * a component, events and hooks - and a toy language run through the host,
  * loaded, reloaded wrong and right, raising and reporting. */

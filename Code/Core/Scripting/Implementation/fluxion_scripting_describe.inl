@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSL-1.0 */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* The API as JSON, for binding generators and graph palettes: included by
  * fluxion_scripting.c. */
 

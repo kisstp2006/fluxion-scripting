@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The C3 module: a function called by id and converted, a class through a
 // handle, events, a runtime in C3 through the host, and the description.
 // Run with `zig build test-c3 -Dc3c=<path to c3c>`.

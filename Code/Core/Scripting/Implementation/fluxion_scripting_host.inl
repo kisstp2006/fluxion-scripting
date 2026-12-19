@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSL-1.0 */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* The host: runtimes, the modules they load, hot reload and diagnostics.
  * Included by fluxion_scripting.c. */
 
