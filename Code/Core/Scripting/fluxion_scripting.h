@@ -20,8 +20,9 @@
  * fx_scripting_api_describe writes it as JSON for binding generators.
  *
  * Building the API, loading and reloading modules, creating and destroying
- * handles happen on one thread; calls, emits and handle lookups may run on
- * any while none of those does.
+ * handles, subscribing and unsubscribing happen on one thread; calls, emits
+ * and handle lookups may run on any while none of those does. A listener may
+ * subscribe and unsubscribe too, while no other thread emits.
  */
 #ifndef FLUXION_SCRIPTING_H
 #define FLUXION_SCRIPTING_H

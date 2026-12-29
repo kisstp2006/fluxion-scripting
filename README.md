@@ -125,6 +125,11 @@ loaded, reloaded wrong - the old code running on, the diagnostic where it
 should be - and right, with their state migrated. The description is read
 back as JSON and its fingerprint follows the API.
 
+Listeners that come and go have a test of their own in C: a hundred
+thousand dropped in time, in any order; thousands of steps by chance
+compared with a plain list, listeners that drop each other and subscribe
+while they are called among them; and several threads emitting at once.
+
 | Folder | What is in it |
 | --- | --- |
 | `Code/Core/Scripting/` | The C header and core (`Implementation/`), the C3 module (`C3/`) and the C# layer (`Managed/`). |

@@ -6,6 +6,7 @@
  */
 #include "fluxion_scripting.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -607,18 +608,25 @@ void *fx_scripting_handle_get_slow(const fx_scripting_handles *h, fx_scripting_h
 /* ------------------------------------------------------------------ events */
 
 typedef struct listener {
-    fx_scripting_event_fn fn;
+    _Atomic(fx_scripting_event_fn) fn;
     void *context;
     uint64_t owner;
-    uint32_t serial;
+    /* Its subscription has the lower half: the whole of it never comes again. */
+    uint64_t serial;
 } listener;
 
 typedef struct channel {
+    /* In the order they subscribed, which is that of their serials. One that
+     * was dropped leaves a gap until the gaps are closed. */
     listener *items;
-    uint32_t count, capacity;
-    uint32_t emitting;
-    bool dirty;
+    uint32_t count, capacity, gaps;
+    /* So many gaps that the next emit closes them. */
+    _Atomic bool gappy;
 } channel;
+
+/* So many listeners for each gap that may stay: an emit goes through it without
+ * anybody noticing. */
+#define PLACES_FOR_A_GAP 256
 
 /* A posted event: its id, its payload's size, then the payload, 16-aligned. */
 typedef struct queue {
@@ -629,7 +637,14 @@ typedef struct queue {
 struct fx_scripting_events {
     const fx_scripting_api *api;
     channel *channels;
-    uint32_t channel_count, serial;
+    uint32_t channel_count;
+    /* The last number given: to a listener, or to a move. */
+    _Atomic uint64_t serial;
+    /* When listeners last came to lie elsewhere: an emit that began before
+     * that finds its place again. */
+    _Atomic uint64_t moved;
+    /* One of the threads that emit at once closes the gaps. */
+    atomic_flag closing;
     queue posted, flushing;
     bool in_flush;
 };
@@ -651,6 +666,15 @@ void fx_scripting_events_destroy(fx_scripting_events *e) {
     free(e);
 }
 
+/* One thread at a time counts on, others may read meanwhile. */
+static uint64_t next_serial(fx_scripting_events *e) {
+    const uint64_t next = atomic_load_explicit(&e->serial, memory_order_relaxed) + 1;
+    atomic_store_explicit(&e->serial, next, memory_order_relaxed);
+    return next;
+}
+
+static void note_move(fx_scripting_events *e) { atomic_store_explicit(&e->moved, next_serial(e), memory_order_relaxed); }
+
 fx_scripting_status fx_scripting_subscribe(fx_scripting_events *e, uint32_t event, fx_scripting_event_fn fn, void *context, uint64_t owner,
                                            fx_scripting_subscription *out) {
     if (!fn || event >= e->api->events.count) return FX_SCRIPTING_INVALID_ARGUMENT;
@@ -663,41 +687,76 @@ fx_scripting_status fx_scripting_subscribe(fx_scripting_events *e, uint32_t even
         e->channel_count = n;
     }
     channel *c = &e->channels[event];
+    if (c->count == c->capacity) note_move(e);
     if (!grow((void **)&c->items, &c->capacity, c->count, sizeof *c->items)) return FX_SCRIPTING_OUT_OF_MEMORY;
-    if (++e->serial == 0) e->serial = 1;
-    c->items[c->count++] = (listener){fn, context, owner, e->serial};
-    if (out) *out = (uint64_t)(event + 1) << 32 | e->serial;
+    uint64_t serial = next_serial(e);
+    if ((uint32_t)serial == 0) serial = next_serial(e);
+    c->items[c->count++] = (listener){fn, context, owner, serial};
+    if (out) *out = (uint64_t)(event + 1) << 32 | (uint32_t)serial;
     return FX_SCRIPTING_OK;
 }
 
-/* Listeners dropped during an emit are let go of when it ends. */
-static void compact(channel *c) {
+/* In the place of a listener that was dropped, so that an emit need not ask. */
+static void gap(void *context, uint32_t event, const void *payload) { (void)context, (void)event, (void)payload; }
+
+static void close_gaps(fx_scripting_events *e, channel *c) {
     uint32_t kept = 0;
-    for (uint32_t i = 0; i < c->count; i++)
-        if (c->items[i].fn) c->items[kept++] = c->items[i];
+    while (kept < c->count && c->items[kept].fn != gap) kept++;
+    for (uint32_t i = kept; i < c->count; i++)
+        if (c->items[i].fn != gap) c->items[kept++] = c->items[i];
     c->count = kept;
-    c->dirty = false;
+    c->gaps = 0;
+    note_move(e);
+    /* Last: whoever sees this sees the listeners closed up. */
+    atomic_store_explicit(&c->gappy, false, memory_order_release);
 }
 
-static void drop(channel *c, uint32_t i) {
-    if (c->emitting) {
-        c->items[i].fn = NULL;
-        c->dirty = true;
-    } else {
-        memmove(&c->items[i], &c->items[i + 1], (c->count - i - 1) * sizeof *c->items);
-        c->count--;
+/* n more of them are gone. The next emit closes the gaps if there are many,
+ * or this once they are the most: little work for each, however many
+ * listeners there are. */
+static void leave_gaps(fx_scripting_events *e, channel *c, uint32_t n) {
+    c->gaps += n;
+    if (c->gaps > c->count / 2) close_gaps(e, c);
+    else if (c->gaps > c->count / PLACES_FOR_A_GAP) atomic_store_explicit(&c->gappy, true, memory_order_relaxed);
+}
+
+/* The place of the first that subscribed after serial. */
+static uint32_t place_after(const channel *c, uint64_t serial) {
+    if (!c->count || serial < c->items[0].serial) return 0;
+    const uint64_t before = serial - c->items[0].serial, last = c->items[c->count - 1].serial;
+    if (serial >= last) return c->count;
+    /* No two have the same serial: there are no more listeners between two of
+     * them than numbers. Where none has gone the place is known at once. */
+    uint32_t from = last - serial < c->count ? c->count - (uint32_t)(last - serial) : 0;
+    uint32_t to = before < c->count ? (uint32_t)before + 1 : c->count;
+    while (from < to) {
+        const uint32_t middle = from + (to - from) / 2;
+        if (c->items[middle].serial <= serial) from = middle + 1;
+        else to = middle;
     }
+    return from;
 }
 
 bool fx_scripting_unsubscribe(fx_scripting_events *e, fx_scripting_subscription sub) {
-    uint32_t event = (uint32_t)(sub >> 32) - 1, serial = (uint32_t)sub;
+    uint32_t event = (uint32_t)(sub >> 32) - 1, low = (uint32_t)sub;
     if (event >= e->channel_count) return false;
     channel *c = &e->channels[event];
-    for (uint32_t i = 0; i < c->count; i++) {
-        if (c->items[i].serial == serial && c->items[i].fn) {
-            drop(c, i);
-            return true;
+    /* The newest whose serial ends so: after more than four thousand million
+     * of them there may be an older one too. */
+    for (uint64_t high = (e->serial >> 32) + 1; high-- > 0;) {
+        const uint64_t serial = high << 32 | low;
+        const uint32_t i = place_after(c, serial - 1);
+        if (i == c->count || c->items[i].serial != serial || c->items[i].fn == gap) continue;
+        if (c->count <= PLACES_FOR_A_GAP) {
+            /* So few are closed up at once. */
+            memmove(&c->items[i], &c->items[i + 1], (c->count - i - 1) * sizeof *c->items);
+            c->count--;
+            note_move(e);
+        } else {
+            atomic_store_explicit(&c->items[i].fn, gap, memory_order_relaxed);
+            leave_gaps(e, c, 1);
         }
+        return true;
     }
     return false;
 }
@@ -706,28 +765,71 @@ size_t fx_scripting_unsubscribe_owner(fx_scripting_events *e, uint64_t owner) {
     size_t n = 0;
     for (uint32_t ch = 0; ch < e->channel_count; ch++) {
         channel *c = &e->channels[ch];
-        for (uint32_t i = c->count; i-- > 0;) {
-            if (c->items[i].owner == owner && c->items[i].fn) {
-                drop(c, i);
-                n++;
+        uint32_t gone = 0;
+        for (uint32_t i = 0; i < c->count; i++) {
+            if (c->items[i].owner == owner && c->items[i].fn != gap) {
+                atomic_store_explicit(&c->items[i].fn, gap, memory_order_relaxed);
+                gone++;
             }
         }
+        if (gone) leave_gaps(e, c, gone);
+        n += gone;
     }
     return n;
 }
 
+/* An emit writes nothing down, for other threads may emit the same. */
+
+static bool moved_since(const fx_scripting_events *e, uint64_t serial) {
+    return FX_UNLIKELY(atomic_load_explicit(&e->moved, memory_order_relaxed) > serial);
+}
+
+/* On behind the listener with this serial, up to the newest there was when the
+ * emit began, wherever they lie by now. */
+static FX_NOINLINE void emit_to_rest(fx_scripting_events *e, uint32_t event, const void *payload, uint64_t serial, uint64_t newest) {
+    uint64_t now;
+    do {
+        now = e->serial;
+        const channel *c = &e->channels[event];
+        const listener *l = c->items + place_after(c, serial), *end = c->items + place_after(c, newest);
+        for (; l < end && !moved_since(e, now); l++) {
+            serial = l->serial;
+            l->fn(l->context, event, payload);
+        }
+    } while (moved_since(e, now));
+}
+
+/* Written as it was timed to be quickest: what is left is counted down, and fn
+ * read as an atomic, which the compiler calls through a register. */
+static FX_NOINLINE void emit_to_many(fx_scripting_events *e, uint32_t event, const void *payload, const channel *c) {
+    const uint64_t newest = atomic_load_explicit(&e->serial, memory_order_relaxed);
+    const listener *l = c->items;
+    for (uint32_t left = c->count; left; left--, l++) {
+        const uint64_t serial = l->serial;
+        atomic_load_explicit(&l->fn, memory_order_relaxed)(l->context, event, payload);
+        if (moved_since(e, newest)) {
+            emit_to_rest(e, event, payload, serial, newest);
+            return;
+        }
+    }
+}
+
+/* The gaps closed first, so that no emit goes through them again and again. */
+static FX_NOINLINE void emit_over_gaps(fx_scripting_events *e, uint32_t event, const void *payload) {
+    channel *c = &e->channels[event];
+    while (atomic_flag_test_and_set_explicit(&e->closing, memory_order_acquire)) {}
+    if (c->gappy) close_gaps(e, c);
+    atomic_flag_clear_explicit(&e->closing, memory_order_release);
+    emit_to_many(e, event, payload, c);
+}
+
 void fx_scripting_emit(fx_scripting_events *e, uint32_t event, const void *payload) {
     if (event >= e->channel_count) return;
-    channel *c = &e->channels[event];
-    uint32_t n = c->count;
-    if (!n) return;
-    c->emitting++;
-    for (uint32_t i = 0; i < n; i++) {
-        /* Read again each time: a listener may subscribe and move them. */
-        const listener *l = &c->items[i];
-        if (FX_LIKELY(l->fn != NULL)) l->fn(l->context, event, payload);
-    }
-    if (--c->emitting == 0 && c->dirty) compact(c);
+    const channel *c = &e->channels[event];
+    if (FX_UNLIKELY(atomic_load_explicit(&c->gappy, memory_order_acquire))) emit_over_gaps(e, event, payload);
+    else if (FX_LIKELY(c->count > 1)) emit_to_many(e, event, payload, c);
+    /* Behind the only one there is no place to find again. */
+    else if (c->count) c->items->fn(c->items->context, event, payload);
 }
 
 static size_t payload_size(const fx_scripting_events *e, uint32_t event) {
@@ -775,10 +877,7 @@ size_t fx_scripting_flush(fx_scripting_events *e) {
 
 size_t fx_scripting_listener_count(const fx_scripting_events *e, uint32_t event) {
     if (event >= e->channel_count) return 0;
-    const channel *c = &e->channels[event];
-    size_t n = 0;
-    for (uint32_t i = 0; i < c->count; i++) n += c->items[i].fn != NULL;
-    return n;
+    return e->channels[event].count - e->channels[event].gaps;
 }
 
 #include "fluxion_scripting_describe.inl"

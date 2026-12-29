@@ -30,11 +30,17 @@ pub fn build(b: *std.Build) void {
         break :blk lib;
     };
 
-    // zig build test: the C API from C.
-    const c_test = program(b, target, optimize, "fluxion-scripting-c-tests", test_dir ++ "native_c.c", &.{ static, reflect_static, json_static });
-    const run_c_test = b.addRunArtifact(c_test);
-    run_c_test.expectExitCode(0);
-    b.step("test", "Run the C API tests").dependOn(&run_c_test.step);
+    // zig build test: the C API from C; and listeners that come and go, timed
+    // too, with the core inside and optimised as it is.
+    const test_step = b.step("test", "Run the C tests");
+    for ([_]*std.Build.Step.Compile{
+        program(b, target, optimize, "fluxion-scripting-c-tests", test_dir ++ "native_c.c", &.{ static, reflect_static, json_static }),
+        program(b, target, core_optimize, "fluxion-scripting-events-tests", test_dir ++ "events.c", &.{ reflect_static, json_static }),
+    }) |c_test| {
+        const run_c_test = b.addRunArtifact(c_test);
+        run_c_test.expectExitCode(0);
+        test_step.dependOn(&run_c_test.step);
+    }
 
     // zig build bench [-- --only NAME]
     const bench = program(b, target, core_optimize, "fluxion-scripting-bench", "Tools/Bench/bench.c", &.{ static, reflect_static, json_static });

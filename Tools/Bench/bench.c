@@ -257,6 +257,19 @@ static void emit_wide(void *context) {
     for (int i = 0; i < BATCH / 16; i++) fx_scripting_emit(events, hit_event, &one);
 }
 
+#define CROWD 10000
+static fx_scripting_subscription crowd[CROWD];
+
+/* The oldest of ten thousand goes, and another comes. */
+static void listener_churn(void *context) {
+    static uint32_t oldest;
+    for (int i = 0; i < BATCH; i++) {
+        fx_scripting_subscription *sub = &crowd[oldest++ % CROWD];
+        fx_scripting_unsubscribe(events, *sub);
+        fx_scripting_subscribe(events, hit_event, listen, context, 0, sub);
+    }
+}
+
 static void post_flush(void *context) {
     (void)context;
     float one = 1;
@@ -314,6 +327,8 @@ int main(int argc, char **argv) {
     run("post-flush-one-listener-x1024", BATCH, post_flush, NULL);
     for (int i = 1; i < 16; i++) TRY(fx_scripting_subscribe(events, hit_event, listen, &heard, 0, NULL));
     run("emit-16-listeners-x64", BATCH, emit_wide, NULL);
+    for (int i = 0; i < CROWD; i++) TRY(fx_scripting_subscribe(events, hit_event, listen, &heard, 0, &crowd[i]));
+    run("drop-and-subscribe-of-10000-x1024", BATCH, listener_churn, &heard);
     run("hook-call-each-x1024", BATCH, hook_each, NULL);
     run("hook-call-all-x1024", BATCH, hook_all, NULL);
     char *buffer = malloc(1 << 20);
